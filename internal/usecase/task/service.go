@@ -28,9 +28,15 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (*taskdomain.Ta
 	}
 
 	model := &taskdomain.Task{
+		PatientID:   normalized.PatientID,
+		ScheduledAt: normalized.ScheduledAt,
 		Title:       normalized.Title,
 		Description: normalized.Description,
 		Status:      normalized.Status,
+	}
+	if model.ScheduledAt != nil {
+		d := dateOnlyUTC(*model.ScheduledAt)
+		model.ScheduledFor = &d
 	}
 	now := s.now()
 	model.CreatedAt = now
@@ -94,6 +100,12 @@ func validateCreateInput(input CreateInput) (CreateInput, error) {
 	input.Title = strings.TrimSpace(input.Title)
 	input.Description = strings.TrimSpace(input.Description)
 
+	if input.PatientID <= 0 {
+		return CreateInput{}, fmt.Errorf("%w: patient_id must be positive", ErrInvalidInput)
+	}
+	if input.ScheduledAt == nil {
+		return CreateInput{}, fmt.Errorf("%w: scheduled_at is required (RFC3339)", ErrInvalidInput)
+	}
 	if input.Title == "" {
 		return CreateInput{}, fmt.Errorf("%w: title is required", ErrInvalidInput)
 	}
@@ -107,6 +119,11 @@ func validateCreateInput(input CreateInput) (CreateInput, error) {
 	}
 
 	return input, nil
+}
+
+func dateOnlyUTC(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func validateUpdateInput(input UpdateInput) (UpdateInput, error) {

@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"time"
 
 	taskdomain "example.com/taskservice/internal/domain/task"
 )
@@ -23,6 +24,8 @@ type Usecase interface {
 }
 
 type CreateInput struct {
+	PatientID   int64
+	ScheduledAt *time.Time
 	Title       string
 	Description string
 	Status      taskdomain.Status

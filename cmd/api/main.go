@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,12 +9,16 @@ import (
 	"syscall"
 	"time"
 
+	"example.com/taskservice/internal/config"
 	infrastructurepostgres "example.com/taskservice/internal/infrastructure/postgres"
 	postgresrepo "example.com/taskservice/internal/repository/postgres"
 	transporthttp "example.com/taskservice/internal/transport/http"
 	swaggerdocs "example.com/taskservice/internal/transport/http/docs"
 	httphandlers "example.com/taskservice/internal/transport/http/handlers"
+	patientusecase "example.com/taskservice/internal/usecase/patient"
+	schedulersvc "example.com/taskservice/internal/usecase/scheduler"
 	"example.com/taskservice/internal/usecase/task"
+	templateusecase "example.com/taskservice/internal/usecase/template"
 )
 
 func main() {
@@ -23,7 +26,7 @@ func main() {
 		Level: slog.LevelInfo,
 	}))
 
-	cfg := loadConfig()
+	cfg := config.LoadConfig()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -38,8 +41,19 @@ func main() {
 	taskRepo := postgresrepo.New(pool)
 	taskUsecase := task.NewService(taskRepo)
 	taskHandler := httphandlers.NewTaskHandler(taskUsecase)
+
+	patientRepo := postgresrepo.NewPatientRepository(pool)
+	patientUsecase := patientusecase.NewService(patientRepo)
+	patientHandler := httphandlers.NewPatientHandler(patientUsecase)
+
+	templateRepo := postgresrepo.NewTemplateRepository(pool)
+	templateUsecase := templateusecase.NewService(templateRepo)
+
+	scheduler := schedulersvc.NewService(templateRepo, taskRepo, patientRepo)
+	templateHandler := httphandlers.NewTemplateHandler(templateUsecase, scheduler, patientUsecase)
+
 	docsHandler := swaggerdocs.NewHandler()
-	router := transporthttp.NewRouter(taskHandler, docsHandler)
+	router := transporthttp.NewRouter(patientHandler, taskHandler, templateHandler, docsHandler)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -64,30 +78,4 @@ func main() {
 		logger.Error("listen and serve", "error", err)
 		os.Exit(1)
 	}
-}
-
-type config struct {
-	HTTPAddr    string
-	DatabaseDSN string
-}
-
-func loadConfig() config {
-	cfg := config{
-		HTTPAddr:    envOrDefault("HTTP_ADDR", ":8080"),
-		DatabaseDSN: envOrDefault("DATABASE_DSN", "postgres://postgres:postgres@localhost:5432/taskservice?sslmode=disable"),
-	}
-
-	if cfg.DatabaseDSN == "" {
-		panic(fmt.Errorf("DATABASE_DSN is required"))
-	}
-
-	return cfg
-}
-
-func envOrDefault(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-
-	return fallback
 }
